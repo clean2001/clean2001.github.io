@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>바둑 한 판</title>
+<meta name="description" content="9줄 바둑판에서 흑을 쥐고 컴퓨터 상대와 두는 초보자용 바둑 게임. 둘 때마다 한국어로 피드백이 나오고, 무르기, 추천 자리, 활로 보기, 계가와 복기를 할 수 있다. 쪽빛 바탕에 나무 바둑판이 놓인 화면. Go, Baduk, Weiqi 9x9 practice game with move feedback.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@700&family=IBM+Plex+Sans+KR:wght@400;600&display=swap">
+<style>
+:root{--bg:#17386b;--deep:#0f2950;--ink:#fff;--soft:#c9d8f0;--wood:#e9b868;--hot:#ff6a3d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.55 "IBM Plex Sans KR","Apple SD Gothic Neo",sans-serif;overflow-x:clip;word-break:keep-all}
+main{max-width:1080px;margin:auto;padding:12px 16px 32px;display:grid;gap:12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font:700 26px/1.05 Hahmlet,serif;margin:0}
+h2{font:700 21px/1.2 Hahmlet,serif;margin:0 0 8px}
+p{margin:0}
+button,select{font:600 16px/1.2 inherit;font-family:inherit;min-height:44px;border:0;border-radius:10px;padding:0 14px;background:#2b5290;color:#fff;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button.hot{background:var(--hot);color:#26100a}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#wood{background:var(--wood);border-radius:8px;box-shadow:0 10px 0 #b07f35,0 18px 26px #0007;margin-bottom:12px;touch-action:manipulation}
+#wood svg{display:block;width:100%;height:auto;cursor:pointer;border-radius:8px}
+#side{display:grid;gap:12px;align-content:start}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#info{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;color:var(--soft);font-size:15px}
+#talk{background:#fff;color:#14233d;border-radius:12px;padding:14px 16px;min-height:112px}
+#talk b.tag{display:inline-block;border-radius:6px;padding:1px 9px;margin-right:8px;background:#d7e3f7}
+#talk b.good{background:#a9e3d2}#talk b.weak{background:#ffd873}#talk b.bad{background:#ffb199}
+#talk .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#talk .acts button{background:#17386b}#talk .acts .hot{background:var(--hot)}
+#talk p+p{margin-top:8px}
+table{border-collapse:collapse;width:100%;margin-top:8px}td,th{text-align:right;padding:5px 4px;border-top:1px solid #cfd9ea}td:first-child,th:first-child{text-align:left}tr.sum{font-weight:600}
+input[type=range]{width:100%;height:44px;accent-color:var(--hot)}
+#legend{color:var(--soft);font-size:15px}
+[hidden]{display:none!important}
+@media(min-width:680px){main{grid-template-columns:minmax(0,1.25fr) minmax(270px,1fr);gap:16px 24px;padding-top:20px}header{grid-column:1/-1}h1{font-size:34px}}
+@media(min-width:680px){#wood{max-width:calc(100vh - 110px)}}
+</style></head><body>
+<main>
+<header><h1>바둑 한 판</h1><div style="display:flex;gap:8px"><select id="level" aria-label="상대 수준"><option value="first">입문</option><option value="easy">쉬움</option><option value="hard">보통</option></select><button id="fresh">새 판</button></div></header>
+<div id="wood"></div>
+<div id="side">
+<div class="row" id="playRow"><button id="undo">무르기</button><button id="hint">추천 자리</button><button id="pass">한 수 쉬기</button></div>
+<div id="reviewRow" hidden><div class="row"><button id="prev">이전 수</button><button id="next">다음 수</button><button id="copy">기보 복사</button></div><input type="range" id="slide" min="0" value="0" aria-label="몇 번째 수를 볼지"></div>
+<div id="talk" aria-live="polite"></div>
+<div id="info"><span id="caps"></span><span id="est"></span></div>
+<p id="legend">놓인 돌을 누르면 그 돌의 활로가 보여요.</p>
+</div>
+</main>
+<script src="engine.js"></script>
+<script>
+{
+const E = GoEngine(), $ = id => document.getElementById(id), KEY = 'baduk-game-1';
+const TAG = { good: '좋은 수', ok: '괜찮은 수', weak: '아쉬운 수', bad: '큰 실수' };
+const LESSON = {
+  self: '돌을 놓기 전에, 놓은 뒤 활로가 몇 개인지 먼저 세어 보세요. 1개라면 바로 잡혀요.',
+  ignore: '백이 둘 때마다 내 돌 중에 단수가 된 것이 있는지 먼저 살펴보세요.',
+  weak: '활로가 2개로 줄어든 돌은 미리 잇거나 달아나게 해 주세요.',
+  miss: '내 차례마다 활로가 1개뿐인 백돌이 있는지 먼저 찾아보세요.',
+  fill: '이미 내 집인 곳은 두지 말고 남겨 두세요. 빈 점 하나가 한 집이에요.',
+  deep: '백이 튼튼히 둘러싼 곳보다 아직 비어 있는 넓은 곳에 두어 보세요.',
+  edge: '초반에는 첫 번째 줄보다 세 번째 줄 안쪽부터 두어 보세요.',
+  pass: '쉬기 전에 흑과 백의 경계가 모두 막혔는지 한 바퀴 둘러보세요.',
+  big: '한 곳에만 이어 두기보다 바둑판 전체에서 가장 넓은 곳을 찾아보세요.' };
+let G = { moves: [], notes: {}, level: 'first', phase: 'play', dead: [], est: null }, busy = false, tid = 0, mark = null, libsOf = null, view = 0, cursor = null, info = '';
+
+// ---- 상대 연결 ----
+let send;
+const onMsg = d => { if (d.id === tid) handle(d); };
+const local = () => { const b = GoBrain(GoEngine(), d => setTimeout(() => onMsg(d), 0)); return d => setTimeout(() => b(d), 30); };
+try {
+  const w = new Worker(URL.createObjectURL(new Blob([`${GoEngine};${GoBrain};const b=GoBrain(GoEngine(),d=>postMessage(d));onmessage=e=>b(e.data)`], { type: 'text/javascript' })));
+  let last = null; send = d => { last = d; w.postMessage(d); }; w.onmessage = e => onMsg(e.data);
+  w.onerror = () => { send = local(); if (last) send(last); };
+} catch { send = local(); }
+const ask = d => send({ ...d, id: ++tid });
+
+function save() { try { localStorage.setItem(KEY, JSON.stringify(G)); } catch {} }
+function state() { return E.replay(G.phase === 'done' ? G.moves.slice(0, view) : G.moves); }
+
+function handle(d) {
+  if (d.kind === 'note') { G.notes[G.moves.length - 1] = d.note; G.est = d.score; save(); return draw(); }
+  if (d.kind === 'move') {
+    busy = false; G.moves.push(d.m); mark = null;
+    if (over()) return finish();
+    save(); ask({ kind: 'ponder', moves: G.moves }); draw();
+  }
+  if (d.kind === 'hint') { busy = false; mark = d.m || null; info = d.text; draw(); }
+  if (d.kind === 'dead') { busy = false; G.dead = d.dead; G.phase = 'dead'; save(); draw(); }
+}
+const over = () => { const m = G.moves, n = m.length; return n > 1 && !m[n - 1] && !m[n - 2]; };
+function finish() { busy = true; draw(); ask({ kind: 'dead', moves: G.moves }); }
+
+function put(p) {
+  if (busy || G.phase !== 'play') return;
+  const { s, c } = state();
+  if (p && s.b[p]) { libsOf = libsOf === p ? null : p; info = libsOf ? `이 ${s.b[p] === 1 ? '흑돌' : '백돌'} 덩어리의 활로는 ${E.libs(s, p).length}개예요.` + (E.libs(s, p).length === 1 ? ' 단수예요.' : '') : ''; return draw(); }
+  const why = p ? E.whyNot(s, p, c) : ''; libsOf = null;
+  if (why) { info = why; return draw(); }
+  const before = G.moves.slice(); G.moves.push(p); mark = null; info = ''; busy = true;
+  const end = over(); save(); draw();
+  if (end) { G.notes[G.moves.length - 1] = null; return finish(); }
+  ask({ kind: 'turn', moves: before, m: p, level: G.level });
+}
+function undo() {
+  if (!G.moves.length || G.phase === 'done') return;
+  tid++; busy = false; G.phase = 'play'; G.dead = [];
+  do { delete G.notes[G.moves.length - 1]; G.moves.pop(); } while (G.moves.length % 2);
+  mark = libsOf = null; info = '무르고 다시 둘 차례예요.'; save(); ask({ kind: 'ponder', moves: G.moves }); draw();
+}
+function fresh() { tid++; G = { moves: [], notes: {}, level: $('level').value, phase: 'play', dead: [], est: null }; busy = false; mark = libsOf = null; info = ''; save(); ask({ kind: 'ponder', moves: [] }); draw(); }
+function toggleDead(p) {
+  const { s } = E.replay(G.moves); if (!s.b[p]) return;
+  const st = E.stones(s, p), D = new Set(G.dead), on = D.has(p); st.forEach(q => on ? D.delete(q) : D.add(q)); G.dead = [...D]; save(); draw();
+}
+
+// ---- 그리기 ----
+const C = 40, O = 42, px = p => E.X(p) * C + O, py = p => E.Y(p) * C + O;
+const stone = (p, c, dim) => `<g ${dim ? 'opacity=".45"' : ''}><ellipse cx="${px(p) + 1.5}" cy="${py(p) + 3}" rx="18.4" ry="18" fill="#6b4312" opacity=".45"/><circle cx="${px(p)}" cy="${py(p)}" r="18.4" fill="url(#g${c})"/></g>`;
+function board(s, last, o) {
+  let h = `<svg viewBox="0 0 384 384" role="application" tabindex="0" aria-label="9줄 바둑판. 화살표 키로 움직이고 엔터로 둡니다."><defs><radialGradient id="g1" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#6a6f78"/><stop offset=".45" stop-color="#24272d"/><stop offset="1" stop-color="#08090b"/></radialGradient><radialGradient id="g2" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#f4f1ea"/><stop offset="1" stop-color="#c9c3b6"/></radialGradient><linearGradient id="wd" x2="1" y2=".25"><stop offset="0" stop-color="#f0c67c"/><stop offset="1" stop-color="#e0a951"/></linearGradient></defs><rect width="384" height="384" fill="url(#wd)"/>`;
+  for (let i = 0; i < 6; i++) h += `<path d="M0 ${30 + i * 66}C120 ${8 + i * 70} 250 ${64 + i * 62} 384 ${22 + i * 68}" fill="none" stroke="#c98f3a" opacity=".35" stroke-width="${2 + i % 3 * 2}"/>`;
+  for (let i = 0; i < 9; i++) { const v = O + i * C, w = i % 8 ? 1.1 : 2; h += `<path d="M${v} ${O}V${O + 8 * C}M${O} ${v}H${O + 8 * C}" stroke="#4a2f0c" stroke-width="${w}" stroke-linecap="square"/><text x="${v}" y="16" text-anchor="middle" class="t">${'가나다라마바사아자'[i]}</text><text x="11" y="${v + 5}" text-anchor="middle" class="t">${i + 1}</text>`; }
+  for (const [x, y] of [[2, 2], [6, 2], [4, 4], [2, 6], [6, 6]]) h += `<circle cx="${O + x * C}" cy="${O + y * C}" r="3.6" fill="#4a2f0c"/>`;
+  const D = new Set(o.dead);
+  for (const p of E.PTS) if (s.b[p]) h += stone(p, s.b[p], D.has(p));
+  if (o.terr) for (const p of E.PTS) if (o.terr[p]) h += `<rect x="${px(p) - 6}" y="${py(p) - 6}" width="12" height="12" fill="${o.terr[p] === 1 ? '#0b0c0e' : '#fff'}" stroke="${o.terr[p] === 1 ? '#fff' : '#4a2f0c'}"/>`;
+  if (last && s.b[last]) h += `<circle cx="${px(last)}" cy="${py(last)}" r="6" fill="none" stroke="${s.b[last] === 1 ? '#fff' : '#111'}" stroke-width="2.4"/>`;
+  if (o.libs) for (const p of o.libs) h += `<circle cx="${px(p)}" cy="${py(p)}" r="7" fill="#17386b"/>`;
+  if (o.mark) h += `<circle cx="${px(o.mark)}" cy="${py(o.mark)}" r="15" fill="#ff6a3d" fill-opacity=".35" stroke="#d63c0d" stroke-width="3.5"/>`;
+  if (o.cursor) h += `<rect x="${px(o.cursor) - 19}" y="${py(o.cursor) - 19}" width="38" height="38" fill="none" stroke="#17386b" stroke-width="3"/>`;
+  return h + '<style>.t{font:600 13px "IBM Plex Sans KR",sans-serif;fill:#4a2f0c}</style></svg>';
+}
+const lead = d => d === 0 ? '비겼어요' : `${d > 0 ? '흑' : '백'}이 ${Math.abs(d)}집 차이로 이겼어요`;
+const noteHTML = (n, i) => `<p><b class="tag ${n.g}">${TAG[n.g]}</b>${i} ${E.name(n.m)}</p><p>${n.text}</p>`;
+function listed() { return Object.entries(G.notes).filter(([, n]) => n).map(([i, n]) => ({ i: +i, n })); }
+function result() { const { s } = E.replay(G.moves); return E.count(s, G.dead); }
+function worst() { return listed().filter(x => x.n.g === 'weak' || x.n.g === 'bad').sort((a, b) => b.n.loss - a.n.loss).slice(0, 3); }
+
+function draw() {
+  const { s } = state(), ph = G.phase, done = ph === 'done', T = $('talk'), foc = document.activeElement?.closest?.('#wood');
+  const shown = done ? G.moves.slice(0, view) : G.moves, last = shown[shown.length - 1], final = done && view === G.moves.length;
+  let o = { cursor: foc ? cursor : null }, h = '';
+  const myN = G.moves.length - 1 - (G.moves.length % 2 ? 0 : 1), note = G.notes[myN];
+  if (ph === 'play') {
+    o.mark = mark; if (libsOf) o.libs = E.libs(s, libsOf);
+    if (info) h = `<p>${info}</p>`;
+    else if (!G.moves.length) h = '<p><b class="tag">흑 차례</b>이번 판은 흑을 쥐고 둬요.</p><p>선이 만나는 점을 눌러 첫 돌을 놓아 보세요. 가운데나 작은 점이 찍힌 자리 근처가 시작하기 좋아요.</p>';
+    else if (busy && !note) h = '<p>둔 수를 살펴보고 있어요.</p>';
+    else if (note) h = noteHTML(note, '내 수');
+    if (!busy && !info && G.moves.length && !last) h += '<p>백이 한 수 쉬었어요. 더 둘 곳이 없으면 한 수 쉬기를 눌러 게임을 끝내세요.</p>';
+    if (busy && G.moves.length && G.moves.length % 2 === 0 && !over()) h = '<p>추천 자리를 찾고 있어요.</p>';
+    if (over()) h = '<p>둘 다 쉬어서 게임이 끝났어요. 죽은 돌을 살펴보고 있어요.</p>';
+    if (note && !busy && !info && note.g !== 'good') h += `<div class="acts"><button class="hot" data-a="undo">무르고 다시 두기</button>${note.best ? '<button data-a="show">추천 자리 보기</button>' : ''}</div>`;
+  } else if (ph === 'dead') {
+    const r = result(); o.dead = G.dead; o.terr = r.terr;
+    h = `<h2>집을 세기 전에 확인해요</h2><p>흐리게 보이는 돌은 살아날 길이 없는 죽은 돌이에요. ${G.dead.length ? '' : '지금은 죽은 돌이 없다고 보았어요. '}다르게 생각하면 돌을 눌러 바꿀 수 있어요.</p><div class="acts"><button class="hot" data-a="count">집 세기</button><button data-a="undo">더 두기</button></div>`;
+  } else if (final) {
+    const r = result(), L = listed(), good = L.filter(x => x.n.g === 'good').length, w = worst(); o.dead = G.dead; o.terr = r.terr;
+    const cat = {}; L.forEach(({ n }) => { if (n.cat && n.g !== 'good') cat[n.cat] = (cat[n.cat] || 0) + 1 + n.loss / 10; });
+    const top = Object.keys(cat).sort((a, b) => cat[b] - cat[a])[0];
+    h = `<h2>${lead(r.diff)}</h2><table><tr><th></th><th>흑</th><th>백</th></tr><tr><td>둘러싼 집</td><td>${r.B}</td><td>${r.W}</td></tr><tr><td>잡힌 내 돌만큼 빼기</td><td>${r.lostB}</td><td>${r.lostW}</td></tr><tr class="sum"><td>남은 집</td><td>${r.b}</td><td>${r.w}</td></tr></table>
+    <p style="margin-top:10px">내가 둔 ${L.length}수 중 ${good}수가 좋은 수였어요.</p>${top ? `<p><b>다음 판에서 연습할 것</b><br>${LESSON[top]}</p>` : ''}${w.length ? `<p><b>다시 볼 수</b></p><div class="acts">${w.map(x => `<button data-go="${x.i}">${x.i + 1}번째 수 ${E.name(x.n.m)}</button>`).join('')}</div>` : ''}`;
+  } else {
+    const n = G.notes[view - 1]; if (n && n.g !== 'good' && n.best) o.mark = s.b[n.best] ? null : n.best;
+    h = !view ? '<p>다음 수를 누르며 처음부터 되짚어 보세요.</p>' : n ? noteHTML(n, view + '번째 수') + (o.mark ? '<p>주황색 동그라미가 추천 자리예요.</p>' : '') : `<p>${view}번째 수, ${view % 2 ? '흑' : '백'} ${E.name(last)}</p>`;
+    h += '<div class="acts"><button data-a="end">결과 보기</button></div>';
+  }
+  if (T.dataset.h !== h) { T.innerHTML = h; T.dataset.h = h; }
+  $('wood').innerHTML = board(s, last, o); if (foc) $('wood').firstChild.focus({ preventScroll: true });
+  $('playRow').hidden = ph !== 'play'; $('reviewRow').hidden = !done; $('legend').hidden = ph !== 'play';
+  $('undo').disabled = !G.moves.length; $('hint').disabled = $('pass').disabled = busy;
+  $('slide').max = G.moves.length; $('slide').value = view; $('prev').disabled = !view; $('next').disabled = view === G.moves.length;
+  $('caps').textContent = `내가 따낸 백돌 ${s.cap[1]}개, 잡힌 흑돌 ${s.cap[2]}개`;
+  const e = Math.round(G.est); $('est').textContent = ph === 'play' && G.est != null && G.moves.length > 12 ? (Math.abs(e) < 3 ? '예상 형세는 비슷해요' : `예상 형세는 ${e > 0 ? '흑' : '백'}이 ${Math.abs(e)}집쯤 앞서요`) : '';
+  $('level').value = G.level;
+}
+function record() {
+  const r = result();
+  return ['바둑 한 판 기보 (9줄, 덤 없음, 상대 ' + $('level').selectedOptions[0].textContent + ')', '결과: ' + lead(r.diff), ...G.moves.map((m, i) => `${i + 1}. ${i % 2 ? '백' : '흑'} ${E.name(m)}` + (G.notes[i] ? ` [${TAG[G.notes[i].g]}]` : ''))].join('\n');
+}
+const go = i => { view = Math.max(0, Math.min(G.moves.length, i)); draw(); };
+$('wood').addEventListener('click', e => {
+  const r = $('wood').firstChild.getBoundingClientRect(), k = 384 / r.width, x = Math.round(((e.clientX - r.left) * k - O) / C), y = Math.round(((e.clientY - r.top) * k - O) / C);
+  if (x < 0 || y < 0 || x > 8 || y > 8) return; cursor = null; const p = E.pt(x, y); G.phase === 'dead' ? toggleDead(p) : put(p);
+});
+$('wood').addEventListener('keydown', e => {
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (d) { e.preventDefault(); const p = cursor || E.pt(4, 4), x = E.X(p) + (cursor ? d[0] : 0), y = E.Y(p) + (cursor ? d[1] : 0); if (x >= 0 && y >= 0 && x < 9 && y < 9) cursor = E.pt(x, y); draw(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && cursor) { e.preventDefault(); G.phase === 'dead' ? toggleDead(cursor) : put(cursor); }
+});
+$('talk').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.go) return go(+b.dataset.go + 1);
+  const a = b.dataset.a;
+  if (a === 'undo') undo(); if (a === 'end') go(G.moves.length);
+  if (a === 'count') { G.phase = 'done'; view = G.moves.length; save(); draw(); }
+  if (a === 'show') { const i = G.moves.length - 2, n = G.notes[i]; const { s } = state(); mark = s.b[n.best] ? null : n.best; if (!mark) info = '그 자리에는 이미 돌이 놓였어요. 무르면 다시 둘 수 있어요.'; draw(); }
+});
+$('undo').onclick = undo; $('pass').onclick = () => put(0);
+$('hint').onclick = () => { if (busy) return; busy = true; info = ''; libsOf = null; draw(); ask({ kind: 'hint', moves: G.moves }); };
+let armed = 0;
+$('fresh').onclick = () => { if (G.moves.length && G.phase === 'play' && !armed) { armed = setTimeout(() => { armed = 0; $('fresh').textContent = '새 판'; }, 3000); $('fresh').textContent = '정말 새로?'; return; } clearTimeout(armed); armed = 0; $('fresh').textContent = '새 판'; fresh(); };
+$('level').onchange = () => { G.level = $('level').value; save(); };
+$('prev').onclick = () => go(view - 1); $('next').onclick = () => go(view + 1); $('slide').oninput = e => go(+e.target.value);
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(record()); $('copy').textContent = '복사했어요'; } catch { $('copy').textContent = '복사 실패'; } setTimeout(() => { $('copy').textContent = '기보 복사'; }, 2000); };
+
+function start(d) {
+  let old = d && d.G; if (!old) try { old = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  if (old && Array.isArray(old.moves)) G = { ...G, ...old };
+  view = G.moves.length;
+  if (G.phase === 'play') {
+    if (over()) return finish();
+    if (G.moves.length % 2) { const m = G.moves[G.moves.length - 1]; busy = true; draw(); return ask({ kind: 'turn', moves: G.moves.slice(0, -1), m, level: G.level }); }
+    ask({ kind: 'ponder', moves: G.moves });
+  }
+  draw();
+}
+const hot = window.claude?.hot; hot?.snapshot?.(() => ({ G }));
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}
+</script></body></html>
